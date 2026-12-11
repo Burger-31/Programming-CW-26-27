@@ -4,9 +4,7 @@
 #include <stdlib.h>
 #include <string.h>
 
-/* ------------------------------------------------------------------ */
-/* Stopwords: a fixed, documented list checked with a simple loop      */
-/* ------------------------------------------------------------------ */
+
 static const char *const STOPWORDS[] = {
     "a", "about", "after", "all", "also", "an", "and", "any", "are", "as",
     "at", "be", "been", "but", "by", "can", "could", "did", "do", "for",
@@ -41,9 +39,7 @@ int token_keep(const char *word)
     return !is_stopword(word);
 }
 
-/* ------------------------------------------------------------------ */
-/* One token                                                           */
-/* ------------------------------------------------------------------ */
+
 int next_token(const char **p, char *out, size_t cap)
 {
     const char *s;
@@ -67,8 +63,7 @@ int next_token(const char **p, char *out, size_t cap)
         return 0;
     }
 
-    /* Collect consecutive alphanumerics, lowercase them. Over-long words are
-       truncated but the remaining characters are still consumed. */
+    
     while (*s != '\0' && isalnum((unsigned char)*s)) {
         if (n + 1 < cap) {
             out[n++] = (char)tolower((unsigned char)*s);
@@ -81,9 +76,7 @@ int next_token(const char **p, char *out, size_t cap)
     return 1;
 }
 
-/* ------------------------------------------------------------------ */
-/* Document statistics: a linked list remembers the terms seen so far  */
-/* ------------------------------------------------------------------ */
+
 typedef struct TermNode {
     char term[TOKEN_MAX_LEN];
     struct TermNode *next;
