@@ -18,23 +18,13 @@ typedef struct TokenStats {
 
 /* ---- Low level: one token ---- */
 
-/* Get the next raw token from *p (lowercase, '\0'-terminated, unfiltered).
-   Returns 1 and advances *p on success; 0 at end of text or invalid args.
-   Typical use when building the index:
 
-       const char *p = text;
-       char tok[TOKEN_MAX_LEN];
-       while (next_token(&p, tok, sizeof tok)) {
-           if (!token_keep(tok)) continue;
-           ... use tok ...
-       }
-*/
 int next_token(const char **p, char *out, size_t cap);
 
 /* ---- Filtering rules (shared by indexing and querying) ---- */
 
-int is_stopword(const char *word);   /* word must already be lowercase */
-int token_keep(const char *word);    /* length >= TOKEN_MIN_LEN and not a stopword -> 1 */
+int is_stopword(const char *word);   //words must always be lowercase
+int token_keep(const char *word);    //length >= TOKEN_MIN_LEN and not a stopword -> 1
 
 /* ---- Document processing ---- */
 
