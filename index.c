@@ -3,10 +3,13 @@
 #include <string.h>
 #include "index.h"
 
-struct Record* create_record(int doc_id) {
+static struct Record* create_record(int doc_id, int freq) {
     struct Record *new_rec = malloc(sizeof(struct Record));
+    if (new_rec == NULL) {
+        return NULL;
+    }
     new_rec->doc_id = doc_id;
-    new_rec->freq = 1;
+    new_rec->freq = freq;
     new_rec->next = NULL;
     return new_rec;
 }
@@ -26,7 +29,7 @@ struct TermNode* insert_word(struct TermNode *head, const char *word, int doc_id
                 rec = rec->next;
             }
 
-            struct Record *new_rec = create_record(doc_id);
+            struct Record *new_rec = create_record(doc_id, 1);
             new_rec->next = curr->records;
             curr->records = new_rec;
             return head;
@@ -37,7 +40,7 @@ struct TermNode* insert_word(struct TermNode *head, const char *word, int doc_id
     struct TermNode *new_term = malloc(sizeof(struct TermNode));
     new_term->word = malloc(strlen(word) + 1);
     strcpy(new_term->word, word);
-    new_term->records = create_record(doc_id);
+    new_term->records = create_record(doc_id, 1);
     new_term->next = head;
 
     return new_term;
@@ -111,6 +114,178 @@ void print_index_stats(struct TermNode *head) {
     printf("Unique indexed terms : %d\n", unique_terms);
     printf("Total posting entries: %d\n", total_postings);
     printf("Avg postings / term  : %.2f\n", avg_postings);
+}
+
+/*
+ * 将倒排索引保存到文本文件（成功返回 1，失败返回 0）
+ * 文件格式说明：
+ *   第 1 行：INDEX_V1 <唯一词总数>
+ *   后续每行：<单词长度> <单词> <文档记录数> <doc_id_1> <freq_1> <doc_id_2> <freq_2> ...
+ */
+int save_index(struct TermNode *head, const char *filename) {
+    if (head == NULL || filename == NULL || filename[0] == '\0') {
+        return 0;
+    }
+
+    FILE *fp = fopen(filename, "w");
+    if (fp == NULL) {
+        return 0;
+    }
+
+    int term_count = count_unique_terms(head);
+    if (fprintf(fp, "INDEX_V1 %d\n", term_count) < 0) {
+        fclose(fp);
+        return 0;
+    }
+
+    struct TermNode *curr = head;
+    while (curr != NULL) {
+        int word_len = (int)strlen(curr->word);
+        int rec_count = 0;
+        struct Record *rec = curr->records;
+
+        while (rec != NULL) {
+            rec_count++;
+            rec = rec->next;
+        }
+
+        if (fprintf(fp, "%d %s %d", word_len, curr->word, rec_count) < 0) {
+            fclose(fp);
+            return 0;
+        }
+
+        rec = curr->records;
+        while (rec != NULL) {
+            if (fprintf(fp, " %d %d", rec->doc_id, rec->freq) < 0) {
+                fclose(fp);
+                return 0;
+            }
+            rec = rec->next;
+        }
+
+        if (fprintf(fp, "\n") < 0) {
+            fclose(fp);
+            return 0;
+        }
+
+        curr = curr->next;
+    }
+
+    if (fclose(fp) != 0) {
+        return 0;
+    }
+
+    return 1;
+}
+
+/* 从索引文件直接重新加载倒排索引（无需重读原文档；失败返回 NULL） */
+struct TermNode* load_index(const char *filename) {
+    if (filename == NULL || filename[0] == '\0') {
+        return NULL;
+    }
+
+    FILE *fp = fopen(filename, "r");
+    if (fp == NULL) {
+        return NULL;
+    }
+
+    char magic[16];
+    int term_count = 0;
+    if (fscanf(fp, "%15s %d", magic, &term_count) != 2 ||
+        strcmp(magic, "INDEX_V1") != 0 ||
+        term_count <= 0) {
+        fclose(fp);
+        return NULL;
+    }
+
+    struct TermNode *head = NULL;
+    struct TermNode *term_tail = NULL;
+
+    for (int i = 0; i < term_count; i++) {
+        int word_len = 0;
+        if (fscanf(fp, "%d", &word_len) != 1 || word_len <= 0 || word_len > 65535) {
+            free_index(head);
+            fclose(fp);
+            return NULL;
+        }
+
+        int sep = fgetc(fp);
+        if (sep != ' ') {
+            free_index(head);
+            fclose(fp);
+            return NULL;
+        }
+
+        struct TermNode *new_term = malloc(sizeof(struct TermNode));
+        if (new_term == NULL) {
+            free_index(head);
+            fclose(fp);
+            return NULL;
+        }
+
+        new_term->word = malloc((size_t)word_len + 1);
+        if (new_term->word == NULL) {
+            free(new_term);
+            free_index(head);
+            fclose(fp);
+            return NULL;
+        }
+
+        if (fread(new_term->word, 1, (size_t)word_len, fp) != (size_t)word_len) {
+            free(new_term->word);
+            free(new_term);
+            free_index(head);
+            fclose(fp);
+            return NULL;
+        }
+        new_term->word[word_len] = '\0';
+        new_term->records = NULL;
+        new_term->next = NULL;
+
+        if (head == NULL) {
+            head = new_term;
+            term_tail = new_term;
+        } else {
+            term_tail->next = new_term;
+            term_tail = new_term;
+        }
+
+        int rec_count = 0;
+        if (fscanf(fp, "%d", &rec_count) != 1 || rec_count <= 0) {
+            free_index(head);
+            fclose(fp);
+            return NULL;
+        }
+
+        struct Record *rec_tail = NULL;
+        for (int j = 0; j < rec_count; j++) {
+            int doc_id = -1;
+            int freq = 0;
+            if (fscanf(fp, "%d %d", &doc_id, &freq) != 2 || doc_id < 0 || freq <= 0) {
+                free_index(head);
+                fclose(fp);
+                return NULL;
+            }
+
+            struct Record *new_rec = create_record(doc_id, freq);
+            if (new_rec == NULL) {
+                free_index(head);
+                fclose(fp);
+                return NULL;
+            }
+
+            if (new_term->records == NULL) {
+                new_term->records = new_rec;
+                rec_tail = new_rec;
+            } else {
+                rec_tail->next = new_rec;
+                rec_tail = new_rec;
+            }
+        }
+    }
+
+    fclose(fp);
+    return head;
 }
 
 void print_index(struct TermNode *head) {

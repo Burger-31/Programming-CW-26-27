@@ -22,6 +22,10 @@ int count_total_postings(struct TermNode *head);
 int get_doc_freq(struct TermNode *head, const char *word);
 void print_index_stats(struct TermNode *head);
 
+/* 索引持久化：保存索引到文件 & 从文件重新加载索引 */
+int save_index(struct TermNode *head, const char *filename);
+struct TermNode* load_index(const char *filename);
+
 void print_index(struct TermNode *head);
 void free_index(struct TermNode *head);
 
