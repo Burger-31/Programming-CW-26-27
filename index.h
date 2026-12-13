@@ -1,6 +1,8 @@
 #ifndef INDEX_H
 #define INDEX_H
 
+#include "types.h"
+
 /* 倒排记录节点（内层链表）：记录某个词在某篇文档中的出现次数 */
 struct Record {
     int doc_id;
@@ -32,5 +34,13 @@ struct TermNode* load_index(const char *filename);
 /* 打印与动态内存释放 */
 void print_index(struct TermNode *head);
 void free_index(struct TermNode *head);
+
+/* 与全组公共 types.h / main.c / search.c 对接的标准接口 */
+int index_insert(Index *idx, const char *term, int doc_id);
+const Posting* index_search(const Index *idx, const char *term);
+int index_build(Index *idx, const Collection *col);
+void index_free(Index *idx);
+int index_save(const Index *idx, const char *path);
+int index_load(Index *idx, const char *path);
 
 #endif

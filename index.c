@@ -367,3 +367,316 @@ void free_index(struct TermNode *head) {
         curr = next_term;
     }
 }
+
+/* =========================================================================
+ * 与全组公共 types.h / main.c / search.c 对接的标准化接口实现
+ * ========================================================================= */
+
+static Posting* create_posting(int doc_id, int frequency) {
+    if (doc_id < 0 || frequency <= 0) {
+        return NULL;
+    }
+
+    Posting *p = malloc(sizeof(Posting));
+    if (p == NULL) {
+        return NULL;
+    }
+
+    p->doc_id = doc_id;
+    p->frequency = frequency;
+    p->next = NULL;
+    return p;
+}
+
+/* 释放 Index 结构体中的所有 TermEntry 与 Posting 节点，并重置计数 */
+void index_free(Index *idx) {
+    if (idx == NULL) {
+        return;
+    }
+
+    TermEntry *curr = idx->head;
+    while (curr != NULL) {
+        TermEntry *next_entry = curr->next;
+        Posting *p = curr->postings;
+        while (p != NULL) {
+            Posting *next_p = p->next;
+            free(p);
+            p = next_p;
+        }
+        free(curr);
+        curr = next_entry;
+    }
+
+    idx->head = NULL;
+    idx->term_count = 0;
+    idx->posting_count = 0;
+}
+
+/* 向公共 Index 中插入一个词项（成功返回 1，失败返回 0） */
+int index_insert(Index *idx, const char *term, int doc_id) {
+    if (idx == NULL || term == NULL || term[0] == '\0' || doc_id < 0) {
+        return 0;
+    }
+
+    char word_buf[MAX_TERM_LEN];
+    strncpy(word_buf, term, MAX_TERM_LEN - 1);
+    word_buf[MAX_TERM_LEN - 1] = '\0';
+
+    TermEntry *curr = idx->head;
+    while (curr != NULL) {
+        if (strcmp(curr->term, word_buf) == 0) {
+            Posting *p = curr->postings;
+            while (p != NULL) {
+                if (p->doc_id == doc_id) {
+                    p->frequency++;
+                    return 1;
+                }
+                p = p->next;
+            }
+
+            Posting *new_p = create_posting(doc_id, 1);
+            if (new_p == NULL) {
+                return 0;
+            }
+            new_p->next = curr->postings;
+            curr->postings = new_p;
+            idx->posting_count++;
+            return 1;
+        }
+        curr = curr->next;
+    }
+
+    TermEntry *new_entry = malloc(sizeof(TermEntry));
+    if (new_entry == NULL) {
+        return 0;
+    }
+
+    Posting *new_p = create_posting(doc_id, 1);
+    if (new_p == NULL) {
+        free(new_entry);
+        return 0;
+    }
+
+    strcpy(new_entry->term, word_buf);
+    new_entry->postings = new_p;
+    new_entry->next = idx->head;
+    idx->head = new_entry;
+    idx->term_count++;
+    idx->posting_count++;
+    return 1;
+}
+
+/* 在公共 Index 中按词查找对应的 Posting 链表（供 search.c 调用） */
+const Posting* index_search(const Index *idx, const char *term) {
+    if (idx == NULL || idx->head == NULL || term == NULL || term[0] == '\0') {
+        return NULL;
+    }
+
+    char word_buf[MAX_TERM_LEN];
+    strncpy(word_buf, term, MAX_TERM_LEN - 1);
+    word_buf[MAX_TERM_LEN - 1] = '\0';
+
+    const TermEntry *curr = idx->head;
+    while (curr != NULL) {
+        if (strcmp(curr->term, word_buf) == 0) {
+            return curr->postings;
+        }
+        curr = curr->next;
+    }
+
+    return NULL;
+}
+
+/* 从 Collection 批量构建整个倒排索引（供 main.c 调用） */
+int index_build(Index *idx, const Collection *col) {
+    if (idx == NULL || col == NULL || col->doc_count < 0) {
+        return 0;
+    }
+    if (col->doc_count > 0 && col->docs == NULL) {
+        return 0;
+    }
+
+    index_free(idx);
+
+    for (int d = 0; d < col->doc_count; d++) {
+        const Document *doc = &col->docs[d];
+        if (doc->terms == NULL || doc->term_count <= 0) {
+            continue;
+        }
+
+        for (int i = 0; i < doc->term_count; i++) {
+            if (doc->terms[i] == NULL || doc->terms[i][0] == '\0') {
+                continue;
+            }
+            if (!index_insert(idx, doc->terms[i], doc->id)) {
+                index_free(idx);
+                return 0;
+            }
+        }
+    }
+
+    return 1;
+}
+
+/* 将公共 Index 保存到文件（供 main.c 菜单 8 Save Index 调用） */
+int index_save(const Index *idx, const char *path) {
+    if (idx == NULL || path == NULL || path[0] == '\0' || idx->term_count < 0) {
+        return 0;
+    }
+
+    FILE *fp = fopen(path, "w");
+    if (fp == NULL) {
+        return 0;
+    }
+
+    if (fprintf(fp, "INDEX_V1 %d\n", idx->term_count) < 0) {
+        fclose(fp);
+        return 0;
+    }
+
+    const TermEntry *curr = idx->head;
+    while (curr != NULL) {
+        int word_len = (int)strlen(curr->term);
+        int rec_count = 0;
+        const Posting *p = curr->postings;
+
+        while (p != NULL) {
+            rec_count++;
+            p = p->next;
+        }
+
+        if (fprintf(fp, "%d %s %d", word_len, curr->term, rec_count) < 0) {
+            fclose(fp);
+            return 0;
+        }
+
+        p = curr->postings;
+        while (p != NULL) {
+            if (fprintf(fp, " %d %d", p->doc_id, p->frequency) < 0) {
+                fclose(fp);
+                return 0;
+            }
+            p = p->next;
+        }
+
+        if (fprintf(fp, "\n") < 0) {
+            fclose(fp);
+            return 0;
+        }
+
+        curr = curr->next;
+    }
+
+    if (fclose(fp) != 0) {
+        return 0;
+    }
+
+    return 1;
+}
+
+/* 从索引文件加载公共 Index（供 main.c 调用；成功返回 1，失败返回 0） */
+int index_load(Index *idx, const char *path) {
+    if (idx == NULL || path == NULL || path[0] == '\0') {
+        return 0;
+    }
+
+    FILE *fp = fopen(path, "r");
+    if (fp == NULL) {
+        return 0;
+    }
+
+    char magic[16];
+    int term_count = -1;
+    if (fscanf(fp, "%15s %d", magic, &term_count) != 2 ||
+        strcmp(magic, "INDEX_V1") != 0 ||
+        term_count < 0) {
+        fclose(fp);
+        return 0;
+    }
+
+    Index temp = {NULL, 0, 0};
+    TermEntry *term_tail = NULL;
+
+    for (int i = 0; i < term_count; i++) {
+        int word_len = 0;
+        if (fscanf(fp, "%d", &word_len) != 1 ||
+            word_len <= 0 ||
+            word_len >= MAX_TERM_LEN) {
+            index_free(&temp);
+            fclose(fp);
+            return 0;
+        }
+
+        int sep = fgetc(fp);
+        if (sep != ' ') {
+            index_free(&temp);
+            fclose(fp);
+            return 0;
+        }
+
+        TermEntry *new_entry = malloc(sizeof(TermEntry));
+        if (new_entry == NULL) {
+            index_free(&temp);
+            fclose(fp);
+            return 0;
+        }
+
+        if (fread(new_entry->term, 1, (size_t)word_len, fp) != (size_t)word_len) {
+            free(new_entry);
+            index_free(&temp);
+            fclose(fp);
+            return 0;
+        }
+        new_entry->term[word_len] = '\0';
+        new_entry->postings = NULL;
+        new_entry->next = NULL;
+
+        if (temp.head == NULL) {
+            temp.head = new_entry;
+            term_tail = new_entry;
+        } else {
+            term_tail->next = new_entry;
+            term_tail = new_entry;
+        }
+        temp.term_count++;
+
+        int rec_count = 0;
+        if (fscanf(fp, "%d", &rec_count) != 1 || rec_count <= 0) {
+            index_free(&temp);
+            fclose(fp);
+            return 0;
+        }
+
+        Posting *post_tail = NULL;
+        for (int j = 0; j < rec_count; j++) {
+            int doc_id = -1;
+            int freq = 0;
+            if (fscanf(fp, "%d %d", &doc_id, &freq) != 2 || doc_id < 0 || freq <= 0) {
+                index_free(&temp);
+                fclose(fp);
+                return 0;
+            }
+
+            Posting *new_p = create_posting(doc_id, freq);
+            if (new_p == NULL) {
+                index_free(&temp);
+                fclose(fp);
+                return 0;
+            }
+
+            if (new_entry->postings == NULL) {
+                new_entry->postings = new_p;
+                post_tail = new_p;
+            } else {
+                post_tail->next = new_p;
+                post_tail = new_p;
+            }
+            temp.posting_count++;
+        }
+    }
+
+    fclose(fp);
+    index_free(idx);
+    *idx = temp;
+    return 1;
+}

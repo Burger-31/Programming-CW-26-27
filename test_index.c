@@ -97,6 +97,35 @@ int main(void) {
 
     remove(save_path);
     free_index(reloaded);
+
+    printf("\n========== [5] 全组 types.h / main.c 公共接口联调测试 ==========\n");
+    char *doc1_terms[] = {"renewable", "energy", "renewable"};
+    char *doc2_terms[] = {"energy", "solar"};
+    Document docs[2] = {
+        {1, "doc01.txt", doc1_terms, 3},
+        {2, "doc02.txt", doc2_terms, 2}
+    };
+    Collection col = {docs, 2};
+    Index shared_idx = {NULL, 0, 0};
+
+    assert(index_build(&shared_idx, &col) == 1);
+    assert(shared_idx.term_count == 3);
+    assert(shared_idx.posting_count == 4);
+
+    const Posting *p_ren = index_search(&shared_idx, "renewable");
+    assert(p_ren != NULL && p_ren->doc_id == 1 && p_ren->frequency == 2);
+    assert(index_search(&shared_idx, "missing") == NULL);
+
+    assert(index_save(&shared_idx, save_path) == 1);
+    index_free(&shared_idx);
+    assert(shared_idx.head == NULL && shared_idx.term_count == 0);
+
+    assert(index_load(&shared_idx, save_path) == 1);
+    assert(shared_idx.term_count == 3 && shared_idx.posting_count == 4);
+    remove(save_path);
+    index_free(&shared_idx);
+    printf("types.h 公共接口 (index_build/index_search/index_save/index_load/index_free) 测试通过！\n");
+
     printf("\n========== 全部测试通过，动态内存已全部释放 ==========\n");
 
     return 0;
