@@ -3,18 +3,30 @@
 #include <string.h>
 #include "index.h"
 
+/* 内部辅助函数：创建一个新的倒排记录节点 */
 static struct Record* create_record(int doc_id, int freq) {
+    if (doc_id < 0 || freq <= 0) {
+        return NULL;
+    }
+
     struct Record *new_rec = malloc(sizeof(struct Record));
     if (new_rec == NULL) {
         return NULL;
     }
+
     new_rec->doc_id = doc_id;
     new_rec->freq = freq;
     new_rec->next = NULL;
     return new_rec;
 }
 
+/* 向倒排索引中插入一个词（若已存在则累加词频或新增文档节点） */
 struct TermNode* insert_word(struct TermNode *head, const char *word, int doc_id) {
+    /* 边界与空指针保护：忽略空指针、空字符串或非法文档 ID */
+    if (word == NULL || word[0] == '\0' || doc_id < 0) {
+        return head;
+    }
+
     struct TermNode *curr = head;
 
     while (curr != NULL) {
@@ -30,6 +42,9 @@ struct TermNode* insert_word(struct TermNode *head, const char *word, int doc_id
             }
 
             struct Record *new_rec = create_record(doc_id, 1);
+            if (new_rec == NULL) {
+                return head;
+            }
             new_rec->next = curr->records;
             curr->records = new_rec;
             return head;
@@ -37,16 +52,36 @@ struct TermNode* insert_word(struct TermNode *head, const char *word, int doc_id
         curr = curr->next;
     }
 
+    /* 词项首次出现，动态分配新的 TermNode 节点 */
     struct TermNode *new_term = malloc(sizeof(struct TermNode));
-    new_term->word = malloc(strlen(word) + 1);
-    strcpy(new_term->word, word);
-    new_term->records = create_record(doc_id, 1);
-    new_term->next = head;
+    if (new_term == NULL) {
+        return head;
+    }
 
+    new_term->word = malloc(strlen(word) + 1);
+    if (new_term->word == NULL) {
+        free(new_term);
+        return head;
+    }
+    strcpy(new_term->word, word);
+
+    new_term->records = create_record(doc_id, 1);
+    if (new_term->records == NULL) {
+        free(new_term->word);
+        free(new_term);
+        return head;
+    }
+
+    new_term->next = head;
     return new_term;
 }
 
+/* 按词查找对应的倒排记录链表（未找到或输入非法时返回 NULL） */
 struct Record* search_word(struct TermNode *head, const char *word) {
+    if (head == NULL || word == NULL || word[0] == '\0') {
+        return NULL;
+    }
+
     struct TermNode *curr = head;
 
     while (curr != NULL) {
@@ -118,7 +153,7 @@ void print_index_stats(struct TermNode *head) {
 
 /*
  * 将倒排索引保存到文本文件（成功返回 1，失败返回 0）
- * 文件格式说明：
+ * 文件格式说明（可用于报告 4.9 节）：
  *   第 1 行：INDEX_V1 <唯一词总数>
  *   后续每行：<单词长度> <单词> <文档记录数> <doc_id_1> <freq_1> <doc_id_2> <freq_2> ...
  */
@@ -209,6 +244,7 @@ struct TermNode* load_index(const char *filename) {
             return NULL;
         }
 
+        /* 读取单词长度与单词之间的单个空格分隔符 */
         int sep = fgetc(fp);
         if (sep != ' ') {
             free_index(head);
@@ -242,6 +278,7 @@ struct TermNode* load_index(const char *filename) {
         new_term->records = NULL;
         new_term->next = NULL;
 
+        /* 用尾指针按原顺序挂入外层链表，方便出错时统一由 free_index 清理 */
         if (head == NULL) {
             head = new_term;
             term_tail = new_term;
@@ -288,7 +325,13 @@ struct TermNode* load_index(const char *filename) {
     return head;
 }
 
+/* 打印整个倒排索引 */
 void print_index(struct TermNode *head) {
+    if (head == NULL) {
+        printf("(empty index)\n");
+        return;
+    }
+
     struct TermNode *curr = head;
 
     while (curr != NULL) {
@@ -305,6 +348,7 @@ void print_index(struct TermNode *head) {
     }
 }
 
+/* 释放整个倒排索引占用的动态内存（先释放内层 Record，再释放 word 和 TermNode） */
 void free_index(struct TermNode *head) {
     struct TermNode *curr = head;
 
