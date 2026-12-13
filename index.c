@@ -56,6 +56,63 @@ struct Record* search_word(struct TermNode *head, const char *word) {
     return NULL;
 }
 
+/* 统计索引中唯一词的总数（外层 TermNode 链表长度） */
+int count_unique_terms(struct TermNode *head) {
+    int count = 0;
+    struct TermNode *curr = head;
+
+    while (curr != NULL) {
+        count++;
+        curr = curr->next;
+    }
+
+    return count;
+}
+
+/* 统计所有词项下的倒排记录节点总数（内层 Record 节点总和） */
+int count_total_postings(struct TermNode *head) {
+    int total = 0;
+    struct TermNode *curr = head;
+
+    while (curr != NULL) {
+        struct Record *rec = curr->records;
+        while (rec != NULL) {
+            total++;
+            rec = rec->next;
+        }
+        curr = curr->next;
+    }
+
+    return total;
+}
+
+/* 获取某个词的文档频率（即包含该词的不同文档篇数） */
+int get_doc_freq(struct TermNode *head, const char *word) {
+    struct Record *rec = search_word(head, word);
+    int df = 0;
+
+    while (rec != NULL) {
+        df++;
+        rec = rec->next;
+    }
+
+    return df;
+}
+
+/* 打印索引整体统计信息 */
+void print_index_stats(struct TermNode *head) {
+    int unique_terms = count_unique_terms(head);
+    int total_postings = count_total_postings(head);
+    double avg_postings = (unique_terms > 0)
+                          ? (double)total_postings / unique_terms
+                          : 0.0;
+
+    printf("=== Inverted Index Statistics ===\n");
+    printf("Unique indexed terms : %d\n", unique_terms);
+    printf("Total posting entries: %d\n", total_postings);
+    printf("Avg postings / term  : %.2f\n", avg_postings);
+}
+
 void print_index(struct TermNode *head) {
     struct TermNode *curr = head;
 
