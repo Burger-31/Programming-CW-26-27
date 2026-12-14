@@ -254,6 +254,11 @@ static void free_document_terms(Document *doc) {
 void collection_free(Collection *col) {
     int i;
 
+    free(literature);
+    literature = NULL;
+    literatureCapacity = 0;
+    count = 0;
+
     if (col == NULL) {
         return;
     }
