@@ -1,0 +1,44 @@
+documents: 738
+build_ms: 14454.000
+repeats: 20
+
+query                     linear_avg_ms   index_avg_ms results
+football                          1.200          0.200 same
+Precision@10: 1.000
+Recall@10: 0.038
+MRR: 1.000
+relevant documents: 265
+tennis                            1.550          0.100 same
+Precision@10: 1.000
+Recall@10: 0.100
+MRR: 1.000
+relevant documents: 100
+rugby                             0.800          0.300 same
+Precision@10: 1.000
+Recall@10: 0.068
+MRR: 1.000
+relevant documents: 147
+cricket                           1.100          0.150 same
+Precision@10: 1.000
+Recall@10: 0.081
+MRR: 1.000
+relevant documents: 124
+athletics                         1.200          0.450 same
+Precision@10: 1.000
+Recall@10: 0.099
+MRR: 1.000
+relevant documents: 101
+football tennis                   2.150          0.400 same
+Precision@10: 1.000
+Recall@10: 0.027
+MRR: 1.000
+relevant documents: 365
+quantumbanana                     0.650          0.400 same
+quality: not applicable, no folder name matches the query
+
+average_linear_ms: 1.236
+worst_linear_ms: 2.150
+linear_queries_per_sec: 809.249
+average_index_ms: 0.286
+worst_index_ms: 0.450
+index_queries_per_sec: 3500.000

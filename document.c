@@ -115,8 +115,6 @@ void scanning(char *folderPath, int *id) {
                 return;
             }
 
-            printf("%d: %s\n", *id, entry->d_name);
-            printf("Path: %s\n\n", path);
             (*id)++;
         }
     }
@@ -209,7 +207,7 @@ static int read_terms(const char *path, char ***terms, int *count_terms) {
     *terms = NULL;
     *count_terms = 0;
     if (file == NULL) {
-        return 1;
+        return 2;
     }
     while ((ch = fgetc(file)) != EOF) {
         if (is_token_char((unsigned char)ch)) {
@@ -326,11 +324,20 @@ int collection_load(Collection *col, const char *folder) {
         doc->filename[MAX_NAME_LEN - 1] = '\0';
         strncpy(doc->filepath, literature[i].filepath, MAX_PATH_LEN - 1);
         doc->filepath[MAX_PATH_LEN - 1] = '\0';
-        if (!read_terms(doc->filepath, &doc->terms, &doc->term_count)) {
+        int read_rc = read_terms(doc->filepath, &doc->terms, &doc->term_count);
+        if (read_rc == 0) {
             collection_free(col);
             return 0;
         }
+        if (read_rc == 2) {
+            printf("Cannot open %s\n", doc->filepath);
+            continue;
+        }
         col->doc_count++;
+    }
+    if (col->doc_count <= 0) {
+        collection_free(col);
+        return 0;
     }
     return 1;
 }

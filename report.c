@@ -1,6 +1,7 @@
 /* report.c */
 #include "report.h"
 
+#include <ctype.h>
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
@@ -40,11 +41,12 @@ void print_results(const Collection *col, const SearchResult *rs, int top_k) {
         return;
     }
     int n = rs->count < top_k ? rs->count : top_k;
-    printf("%-6s %-24s %8s  %s\n", "Rank", "File", "Score", "Matched");
+    printf("%-6s %-6s %-32s %8s  %s\n", "Rank", "ID", "Path", "Score", "Matched");
     for (int i = 0; i < n; i++) {
         const Document *doc = find_document(col, rs->items[i].doc_id);
-        printf("%-6d %-24s %8d  %s\n", i + 1,
-               doc != NULL ? doc->filename : "?",
+        printf("%-6d %-6d %-32s %8d  %s\n", i + 1,
+               doc != NULL ? doc->id : rs->items[i].doc_id,
+               doc != NULL ? doc->filepath : "?",
                rs->items[i].score, rs->items[i].matched);
     }
 }
@@ -78,16 +80,92 @@ int save_report(const char *path, const Collection *col, const Index *idx,
 
     if (query != NULL && rs != NULL) {
         fprintf(fp, "query: %s\n", query);
-        fprintf(fp, "rank,doc_id,filename,score,matched\n");
+        fprintf(fp, "rank,doc_id,filename,path,score,matched\n");
         int n = rs->count < top_k ? rs->count : top_k;
         for (int i = 0; i < n; i++) {
             const Document *doc = find_document(col, rs->items[i].doc_id);
-            fprintf(fp, "%d,%d,%s,%d,%s\n", i + 1, rs->items[i].doc_id,
+            fprintf(fp, "%d,%d,%s,%s,%d,%s\n", i + 1, rs->items[i].doc_id,
                     doc != NULL ? doc->filename : "?",
+                    doc != NULL ? doc->filepath : "?",
                     rs->items[i].score, rs->items[i].matched);
         }
     }
     fclose(fp);
     printf("Wrote %s\n", path);
     return 1;
+}
+
+static int component_equals(const char *start, int length, const char *term) {
+    int i = 0;
+    for (; i < length && term[i] != '\0'; i++) {
+        if (tolower((unsigned char)start[i]) != tolower((unsigned char)term[i])) {
+            return 0;
+        }
+    }
+    return i == length && term[i] == '\0';
+}
+
+static int document_relevant(const Document *doc, char terms[][MAX_TERM_LEN], int nterms) {
+    const char *path;
+
+    if (doc == NULL) {
+        return 0;
+    }
+    path = doc->filepath;
+    while (*path != '\0') {
+        const char *start = path;
+        int length = 0;
+        while (*path != '\0' && *path != '/' && *path != '\\') {
+            path++;
+            length++;
+        }
+        for (int t = 0; t < nterms; t++) {
+            if (terms[t][0] != '\0' && component_equals(start, length, terms[t])) {
+                return 1;
+            }
+        }
+        if (*path != '\0') {
+            path++;
+        }
+    }
+    return 0;
+}
+
+void write_quality(FILE *fp, const Collection *col, const SearchResult *rs,
+                   char terms[][MAX_TERM_LEN], int nterms, int k) {
+    int total_relevant = 0;
+    int relevant_at_k = 0;
+    int first_rank = 0;
+    int limit;
+
+    if (fp == NULL || col == NULL || rs == NULL || k <= 0) {
+        return;
+    }
+    for (int i = 0; i < col->doc_count; i++) {
+        if (document_relevant(&col->docs[i], terms, nterms)) {
+            total_relevant++;
+        }
+    }
+    if (total_relevant == 0) {
+        fprintf(fp, "quality: not applicable, no folder name matches the query\n");
+        return;
+    }
+
+    limit = rs->count < k ? rs->count : k;
+    for (int i = 0; i < rs->count; i++) {
+        const Document *doc = find_document(col, rs->items[i].doc_id);
+        if (!document_relevant(doc, terms, nterms)) {
+            continue;
+        }
+        if (first_rank == 0) {
+            first_rank = i + 1;
+        }
+        if (i < limit) {
+            relevant_at_k++;
+        }
+    }
+    fprintf(fp, "Precision@%d: %.3f\n", k, (double)relevant_at_k / k);
+    fprintf(fp, "Recall@%d: %.3f\n", k, (double)relevant_at_k / total_relevant);
+    fprintf(fp, "MRR: %.3f\n", first_rank > 0 ? 1.0 / first_rank : 0.0);
+    fprintf(fp, "relevant documents: %d\n", total_relevant);
 }

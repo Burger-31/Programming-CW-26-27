@@ -4,24 +4,14 @@
 
 #define MAX_TERM_LEN 64
 #define MAX_NAME_LEN 260
+#define MAX_PATH_LEN 512
 #define MAX_QUERY_TERMS 32
 #define MAX_MATCHED_LEN 256
-
-typedef struct Posting {
-    int doc_id;
-    int frequency;
-    struct Posting *next;
-} Posting;
-
-typedef struct TermEntry {
-    char term[MAX_TERM_LEN];
-    Posting *postings;
-    struct TermEntry *next;
-} TermEntry;
 
 typedef struct {
     int id;
     char filename[MAX_NAME_LEN];
+    char filepath[MAX_PATH_LEN];
     char **terms;
     int term_count;
 } Document;
@@ -31,8 +21,10 @@ typedef struct {
     int doc_count;
 } Collection;
 
+struct TermNode;
+
 typedef struct {
-    TermEntry *head;
+    struct TermNode *head;
     int term_count;
     int posting_count;
 } Index;

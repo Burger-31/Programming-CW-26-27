@@ -28,6 +28,7 @@ static double g_build_ms = 0.0;
 static SearchResult g_last;
 static char g_query[256];
 static int g_has_result = 0;
+static int g_top_k = 10;
 
 static int read_line(const char *prompt, char *buf, int size) {
     printf("%s", prompt);
@@ -75,7 +76,7 @@ static void show_stats(void) {
                g_col.docs[i].filename, g_col.docs[i].term_count);
     }
     if (g_col.doc_count > shown) {
-        printf("... %d more documents are in the saved report.\n",
+        printf("... %d more documents are not shown here.\n",
                g_col.doc_count - shown);
     }
 }
@@ -115,7 +116,9 @@ static void do_search(void) {
     }
     strcpy(g_query, text);
     g_has_result = 1;
+    g_top_k = top_k;
     print_results(&g_col, &g_last, top_k);
+    write_quality(stdout, &g_col, &g_last, terms, n, top_k);
 }
 
 int main(void) {
@@ -124,7 +127,7 @@ int main(void) {
     while (choice != 0) {
         printf("\n1 Load Collection\n2 Build Index\n3 Show Statistics\n");
         printf("4 Search\n5 View Document\n6 Save Report\n");
-        printf("7 Benchmark\n8 Save Index\n0 Exit\n");
+        printf("7 Benchmark\n8 Save Index\n9 Load Index\n0 Exit\n");
         int rc = read_choice(&choice);
         if (rc == 0) {
             break;
@@ -142,6 +145,8 @@ int main(void) {
             index_free(&g_idx);
             g_loaded = 0;
             g_indexed = 0;
+            g_build_ms = 0.0;
+            g_top_k = 10;
             result_free(&g_last);
             g_has_result = 0;
             if (collection_load(&g_col, folder)) {
@@ -155,13 +160,16 @@ int main(void) {
                 printf("Load a collection first.\n");
             } else {
                 index_free(&g_idx);
+                printf("Building index, please wait...\n");
+                fflush(stdout);
                 clock_t t0 = clock();
                 g_indexed = index_build(&g_idx, &g_col);
-                g_build_ms = (double)(clock() - t0) * 1000.0 / CLOCKS_PER_SEC;
                 if (g_indexed) {
+                    g_build_ms = (double)(clock() - t0) * 1000.0 / CLOCKS_PER_SEC;
                     printf("Index built in %.3f ms. Terms %d, postings %d.\n",
                            g_build_ms, g_idx.term_count, g_idx.posting_count);
                 } else {
+                    g_build_ms = 0.0;
                     printf("Index build failed.\n");
                 }
             }
@@ -183,12 +191,18 @@ int main(void) {
                 if (doc == NULL) {
                     printf("No document with that ID.\n");
                 } else {
-                    printf("%d %s\nterms: %d\n", doc->id, doc->filename, doc->term_count);
-                    int n = doc->term_count < 30 ? doc->term_count : 30;
-                    for (int i = 0; i < n; i++) {
-                        printf("%s ", doc->terms[i] != NULL ? doc->terms[i] : "");
+                    FILE *file = fopen(doc->filepath, "r");
+                    char line[1024];
+                    printf("%d %s\n", doc->id, doc->filepath);
+                    if (file == NULL) {
+                        printf("Cannot open that file.\n");
+                    } else {
+                        while (fgets(line, (int)sizeof(line), file) != NULL) {
+                            fputs(line, stdout);
+                        }
+                        fclose(file);
+                        printf("\n");
                     }
-                    printf("\n");
                 }
             }
         } else if (choice == 6) {
@@ -197,7 +211,7 @@ int main(void) {
             } else {
                 save_report("report.txt", &g_col, &g_idx, g_indexed, g_build_ms,
                             g_has_result ? g_query : NULL,
-                            g_has_result ? &g_last : NULL, 10);
+                            g_has_result ? &g_last : NULL, g_top_k);
             }
         } else if (choice == 7) {
             char buf[64];
@@ -221,6 +235,26 @@ int main(void) {
                 printf("Could not save index.dat\n");
             } else {
                 printf("Saved index.dat\n");
+            }
+        } else if (choice == 9) {
+            char path[MAX_NAME_LEN];
+            if (!g_loaded) {
+                printf("Load a collection first.\n");
+            } else if (!read_line("Index file [index.dat]: ", path, MAX_NAME_LEN)) {
+                break;
+            } else {
+                if (path[0] == '\0') {
+                    strcpy(path, "index.dat");
+                }
+                index_free(&g_idx);
+                g_indexed = 0;
+                g_build_ms = 0.0;
+                if (!index_load(&g_idx, path)) {
+                    printf("Could not load %s\n", path);
+                } else {
+                    g_indexed = 1;
+                    printf("Loaded %s\n", path);
+                }
             }
         } else if (choice != 0) {
             printf("No such menu item.\n");
